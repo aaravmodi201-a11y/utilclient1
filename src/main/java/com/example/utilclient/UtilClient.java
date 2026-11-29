@@ -54,7 +54,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 
 /**
  * UtilClient for Minecraft 1.21.11 (Fabric, Mojang mappings).
- *  G = Freecam | J = Storage ESP | K = Spawner ESP | N = Ancient Debris ESP
+ *  RShift = Menu | G = Freecam | J = Storage ESP | K = Spawner ESP | N = Ancient Debris ESP
  * Render pipeline code is based on the Fabric docs "Rendering in the World" example.
  */
 public class UtilClient implements ClientModInitializer {
@@ -93,6 +93,7 @@ public class UtilClient implements ClientModInitializer {
 		KeyMapping storageKey = key("key.utilclient.storage", InputConstants.KEY_J, category);
 		KeyMapping spawnerKey = key("key.utilclient.spawner", InputConstants.KEY_K, category);
 		KeyMapping debrisKey = key("key.utilclient.debris", InputConstants.KEY_N, category);
+		KeyMapping menuKey = key("key.utilclient.menu", InputConstants.KEY_RSHIFT, category);
 
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			if (mc.player == null || mc.level == null) {
@@ -109,6 +110,8 @@ public class UtilClient implements ClientModInitializer {
 			while (spawnerKey.consumeClick()) { spawnerEsp = !spawnerEsp; rescanNow = true; msg(mc, "Spawner ESP", spawnerEsp); }
 			while (debrisKey.consumeClick()) { debrisEsp = !debrisEsp; rescanNow = true; msg(mc, "Ancient Debris ESP", debrisEsp); }
 
+			while (menuKey.consumeClick()) { mc.setScreen(new MenuScreen()); }
+
 			Freecam.tick(mc);
 
 			if (rescanNow || tickCounter++ % 20 == 0) {
@@ -120,6 +123,13 @@ public class UtilClient implements ClientModInitializer {
 		WorldRenderEvents.BEFORE_TRANSLUCENT.register(this::onWorldRender);
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> close());
 	}
+
+	public static boolean storageOn() { return storageEsp; }
+	public static boolean spawnerOn() { return spawnerEsp; }
+	public static boolean debrisOn() { return debrisEsp; }
+	public static void toggleStorage() { storageEsp = !storageEsp; rescanNow = true; }
+	public static void toggleSpawner() { spawnerEsp = !spawnerEsp; rescanNow = true; }
+	public static void toggleDebris() { debrisEsp = !debrisEsp; rescanNow = true; }
 
 	private static KeyMapping key(String name, int code, KeyMapping.Category category) {
 		return KeyBindingHelper.registerKeyBinding(new KeyMapping(name, InputConstants.Type.KEYSYM, code, category));
