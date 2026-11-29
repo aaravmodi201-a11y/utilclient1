@@ -1,5 +1,6 @@
 {
   "key.category.utilclient.main": "UtilClient",
+  "key.utilclient.menu": "Open Menu",
   "key.utilclient.freecam": "Toggle Freecam",
   "key.utilclient.storage": "Toggle Storage ESP (chest/ender/barrel/shulker)",
   "key.utilclient.spawner": "Toggle Spawner ESP",
