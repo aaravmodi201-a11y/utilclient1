@@ -1,0 +1,7 @@
+{
+  "key.category.utilclient.main": "UtilClient",
+  "key.utilclient.freecam": "Toggle Freecam",
+  "key.utilclient.storage": "Toggle Storage ESP (chest/ender/barrel/shulker)",
+  "key.utilclient.spawner": "Toggle Spawner ESP",
+  "key.utilclient.debris": "Toggle Ancient Debris ESP"
+}
