@@ -37,7 +37,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
-import net.minecraft.world.level.block.entity.EnderChestBlockEntity;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 import net.minecraft.world.level.block.entity.SpawnerBlockEntity;
 import net.minecraft.world.level.block.entity.TrappedChestBlockEntity;
@@ -54,7 +53,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 
 /**
  * UtilClient for Minecraft 1.21.11 (Fabric, Mojang mappings).
- *  RShift = Menu | G = Freecam | J = Storage ESP | K = Spawner ESP | N = Ancient Debris ESP
+ *  RShift = Menu | G = Freecam | J = Storage ESP (with tracers) | K = Spawner ESP | N = Ancient Debris ESP
  * Render pipeline code is based on the Fabric docs "Rendering in the World" example.
  */
 public class UtilClient implements ClientModInitializer {
@@ -63,8 +62,9 @@ public class UtilClient implements ClientModInitializer {
 	private static boolean storageEsp = true;
 	private static boolean spawnerEsp = true;
 	private static boolean debrisEsp = true;
+	private static boolean tracers = true;
 
-	private record Target(BlockPos pos, float r, float g, float b, float a) {}
+	private record Target(BlockPos pos, float r, float g, float b, float a, boolean tracer) {}
 
 	private static volatile List<Target> targets = new ArrayList<>();
 	private static int tickCounter = 0;
@@ -127,6 +127,8 @@ public class UtilClient implements ClientModInitializer {
 	public static boolean storageOn() { return storageEsp; }
 	public static boolean spawnerOn() { return spawnerEsp; }
 	public static boolean debrisOn() { return debrisEsp; }
+	public static boolean tracersOn() { return tracers; }
+	public static void toggleTracers() { tracers = !tracers; }
 	public static void toggleStorage() { storageEsp = !storageEsp; rescanNow = true; }
 	public static void toggleSpawner() { spawnerEsp = !spawnerEsp; rescanNow = true; }
 	public static void toggleDebris() { debrisEsp = !debrisEsp; rescanNow = true; }
@@ -180,7 +182,7 @@ public class UtilClient implements ClientModInitializer {
 								for (int z = 0; z < 16; z++)
 									if (s.getBlockState(x, y, z).is(Blocks.ANCIENT_DEBRIS))
 										result.add(new Target(new BlockPos(cx * 16 + x, baseY + y, cz * 16 + z),
-												1.0f, 0.55f, 0.1f, 0.5f));
+												1.0f, 0.55f, 0.1f, 0.5f, false));
 					}
 				}
 			}
@@ -190,13 +192,12 @@ public class UtilClient implements ClientModInitializer {
 
 	private static Target targetFor(BlockEntity be) {
 		BlockPos p = be.getBlockPos();
-		if (spawnerEsp && be instanceof SpawnerBlockEntity) return new Target(p, 0.7f, 0.1f, 1.0f, 0.45f);
+		if (spawnerEsp && be instanceof SpawnerBlockEntity) return new Target(p, 0.7f, 0.1f, 1.0f, 0.45f, false);
 		if (!storageEsp) return null;
-		if (be instanceof TrappedChestBlockEntity) return new Target(p, 1.0f, 0.25f, 0.25f, 0.35f); // before ChestBlockEntity
-		if (be instanceof ChestBlockEntity) return new Target(p, 1.0f, 0.67f, 0.0f, 0.35f);
-		if (be instanceof EnderChestBlockEntity) return new Target(p, 0.67f, 0.25f, 1.0f, 0.35f);
-		if (be instanceof BarrelBlockEntity) return new Target(p, 0.55f, 0.35f, 0.16f, 0.4f);
-		if (be instanceof ShulkerBoxBlockEntity) return new Target(p, 1.0f, 0.47f, 0.8f, 0.35f);
+		if (be instanceof TrappedChestBlockEntity) return new Target(p, 1.0f, 0.25f, 0.25f, 0.35f, true); // before ChestBlockEntity
+		if (be instanceof ChestBlockEntity) return new Target(p, 1.0f, 0.67f, 0.0f, 0.35f, true);
+		if (be instanceof BarrelBlockEntity) return new Target(p, 0.55f, 0.35f, 0.16f, 0.4f, true);
+		if (be instanceof ShulkerBoxBlockEntity) return new Target(p, 1.0f, 0.47f, 0.8f, 0.35f, true);
 		return null;
 	}
 
@@ -231,11 +232,68 @@ public class UtilClient implements ClientModInitializer {
 					t.r(), t.g(), t.b(), t.a());
 		}
 
+		if (tracers) {
+			Vec3 look = mc.player.getViewVector(1.0F);
+			Vec3 start = cam.add(look.scale(0.6));
+			for (Target t : list) {
+				if (!t.tracer()) continue;
+				if (buffer == null) {
+					buffer = new BufferBuilder(allocator,
+							FILLED_THROUGH_WALLS.getVertexFormatMode(),
+							FILLED_THROUGH_WALLS.getVertexFormat());
+				}
+				Vec3 end = Vec3.atCenterOf(t.pos());
+				addTracer(matrices.last().pose(), buffer, start, end, cam, t.r(), t.g(), t.b(), 0.9f);
+			}
+		}
+
 		matrices.popPose();
 
 		if (buffer != null) {
 			drawThroughWalls(mc, FILLED_THROUGH_WALLS);
 		}
+	}
+
+	private static void addTracer(Matrix4fc m, BufferBuilder b, Vec3 s, Vec3 e, Vec3 cam,
+								  float r, float g, float bl, float a) {
+		Vec3 d = e.subtract(s);
+		if (d.lengthSqr() < 1.0e-4) return;
+		d = d.normalize();
+		Vec3 u = d.cross(new Vec3(0, 1, 0));
+		if (u.lengthSqr() < 1.0e-6) u = d.cross(new Vec3(1, 0, 0));
+		u = u.normalize();
+		Vec3 v = d.cross(u).normalize();
+
+		double k = 0.0015; // width grows with distance from the camera
+		double ts = k * s.distanceTo(cam);
+		double te = k * e.distanceTo(cam);
+
+		Vec3[] sc = corners(s, u, v, ts);
+		Vec3[] ec = corners(e, u, v, te);
+		for (int i = 0; i < 4; i++) {
+			int j = (i + 1) % 4;
+			quad(m, b, sc[i], sc[j], ec[j], ec[i], r, g, bl, a);
+		}
+	}
+
+	private static Vec3[] corners(Vec3 c, Vec3 u, Vec3 v, double t) {
+		return new Vec3[]{
+				c.add(u.scale(t)).add(v.scale(t)),
+				c.subtract(u.scale(t)).add(v.scale(t)),
+				c.subtract(u.scale(t)).subtract(v.scale(t)),
+				c.add(u.scale(t)).subtract(v.scale(t))
+		};
+	}
+
+	/** Writes a quad with both windings so it is visible from any side. */
+	private static void quad(Matrix4fc m, BufferBuilder b, Vec3 p1, Vec3 p2, Vec3 p3, Vec3 p4,
+							 float r, float g, float bl, float a) {
+		vtx(m, b, p1, r, g, bl, a); vtx(m, b, p2, r, g, bl, a); vtx(m, b, p3, r, g, bl, a); vtx(m, b, p4, r, g, bl, a);
+		vtx(m, b, p4, r, g, bl, a); vtx(m, b, p3, r, g, bl, a); vtx(m, b, p2, r, g, bl, a); vtx(m, b, p1, r, g, bl, a);
+	}
+
+	private static void vtx(Matrix4fc m, BufferBuilder b, Vec3 p, float r, float g, float bl, float a) {
+		b.addVertex(m, (float) p.x, (float) p.y, (float) p.z).setColor(r, g, bl, a);
 	}
 
 	private static void addFilledBox(Matrix4fc m, BufferBuilder b,
